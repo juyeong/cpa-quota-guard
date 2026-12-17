@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quota Guard</title>
+<script src="./overview.js" defer></script>
+<style>
+:root{color-scheme:light dark;font:100%/1.5 system-ui;--line:color-mix(in srgb,currentColor 20%,transparent)}
+body{margin:0}main{max-width:74rem;margin:auto;padding:clamp(1rem,3vw,2rem)}[hidden]{display:none}
+h1,h2,p{margin:0 0 .8rem}label,dt{font-weight:600}dd{margin:0;overflow-wrap:anywhere}
+input,button{font:inherit;padding:.4em .65em}label,small{display:block}button{cursor:pointer}
+.controls,.summary{display:flex;flex-wrap:wrap;gap:.6rem 1.5rem;align-items:flex-start;margin:0 0 1rem}
+.notice{border-left:.25rem solid #cf7531;padding:.5rem .8rem}.scroll{overflow:auto}
+table{width:100%;min-width:44rem;border-collapse:collapse}th,td{padding:.55rem .7rem;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+ul{margin:0;padding-left:1.2rem}td,code{overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<h1>Quota Guard</h1>
+<form id="unlock" autocomplete="off">
+<p>Enter your CPA Management Key to view account quota and scheduled releases. CPA Management Center does not share its key with plugin pages. This page uses the key only to fetch status and forgets it when you lock or leave the page. Background quota checks do not use it.</p>
+<label for="key">CPA Management Key</label>
+<div class="controls">
+<input id="key" type="password" required autocomplete="off" spellcheck="false" autocapitalize="none">
+<button id="open" type="submit">View status</button>
+</div>
+</form>
+<div id="actions" class="controls" hidden>
+<button id="refresh" type="button">Refresh status</button>
+<button id="lock" type="button">Lock</button>
+</div>
+<p id="message" role="status" aria-live="polite"></p>
+<noscript><p>Enable JavaScript to view Quota Guard status.</p></noscript>
+<div id="snapshot" hidden>
+<dl id="summary" class="summary"></dl>
+<p id="worker-error" class="notice" hidden></p>
+<section aria-labelledby="accounts">
+<h2 id="accounts">Accounts</h2>
+<p id="counts"></p>
+<div id="account-table" class="scroll" tabindex="0" role="region" aria-label="Account quota" hidden>
+<table>
+<thead><tr><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Latest quota</th><th scope="col">Last checked</th><th scope="col">Excluded at</th><th scope="col">Scheduled release</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+</section>
+<p>This page is read-only. To change settings, go to <strong>Plugins → Installed</strong> in CPA Management Center and select the settings icon next to <strong>Quota Guard</strong>.</p>
+</div>
+</main>
+</body>
+</html>

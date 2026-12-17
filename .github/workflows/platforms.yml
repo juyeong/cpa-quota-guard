@@ -1,0 +1,205 @@
+name: Platform builds
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platforms-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unix:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            runner: ubuntu-24.04
+            extension: so
+          - goos: linux
+            goarch: arm64
+            runner: ubuntu-24.04-arm
+            extension: so
+          - goos: darwin
+            goarch: amd64
+            runner: macos-15-intel
+            extension: dylib
+          - goos: darwin
+            goarch: arm64
+            runner: macos-15
+            extension: dylib
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test and build native libraries
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '1'
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          set -euo pipefail
+          go test ./... -count=1
+          mkdir -p dist
+          go build -trimpath -buildvcs=false \
+            -ldflags '-s -w -buildid= -X main.pluginVersion=0.1.0-ci' \
+            -buildmode=c-shared -o "dist/quota-guard.${EXTENSION}" ./cmd/quota-guard
+          CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+            -o "dist/quota-guard-init-${GOOS}-${GOARCH}" ./cmd/quota-guard-init
+          rm -f "dist/quota-guard.h"
+          test -s "dist/quota-guard.${EXTENSION}"
+          go version -m "dist/quota-guard.${EXTENSION}" | tee dist/build-info.txt
+          grep -q "GOOS=${GOOS}" dist/build-info.txt
+          grep -q "GOARCH=${GOARCH}" dist/build-info.txt
+          if [ "${GOOS}" = linux ]; then
+            nm -D --defined-only "dist/quota-guard.${EXTENSION}" | awk '{print $NF}' | grep -qx cliproxy_plugin_init
+          else
+            dyld_info -exports "dist/quota-guard.${EXTENSION}" | awk '{print $NF}' | grep -qx _cliproxy_plugin_init
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quota-guard-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Build windows/${{ matrix.goarch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goarch: amd64
+            runner: windows-2025
+            msystem: UCRT64
+            compiler: gcc
+            compiler_package: mingw-w64-ucrt-x86_64-toolchain
+            expected_target: x86_64-w64-mingw32
+          - goarch: arm64
+            runner: windows-11-arm
+            msystem: CLANGARM64
+            compiler: clang
+            compiler_package: mingw-w64-clang-aarch64-toolchain
+            expected_target: aarch64-w64-*
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          path-type: inherit
+          update: true
+          install: >-
+            ${{ matrix.compiler_package }}
+
+      - name: Test and build Windows library
+        shell: msys2 {0}
+        env:
+          GOOS: windows
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '1'
+          CC: ${{ matrix.compiler }}
+          EXPECTED_TARGET: ${{ matrix.expected_target }}
+        run: |
+          set -euo pipefail
+          go test ./... -count=1
+          test "$(go env GOOS)" = windows
+          test "$(go env GOARCH)" = "${GOARCH}"
+          actual_target="$("${CC}" -dumpmachine)"
+          case "${actual_target}" in
+            ${EXPECTED_TARGET}) ;;
+            *) printf 'unexpected compiler target: %s\n' "${actual_target}" >&2; exit 1 ;;
+          esac
+          mkdir -p dist
+          go build -trimpath -buildvcs=false \
+            -ldflags '-s -w -buildid= -X main.pluginVersion=0.1.0-ci' \
+            -buildmode=c-shared -o dist/quota-guard.dll ./cmd/quota-guard
+          CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+            -o "dist/quota-guard-init-windows-${GOARCH}.exe" ./cmd/quota-guard-init
+          rm -f dist/quota-guard.h
+          test -s dist/quota-guard.dll
+          go version -m dist/quota-guard.dll | tee dist/build-info.txt
+          grep -q 'GOOS=windows' dist/build-info.txt
+          grep -q "GOARCH=${GOARCH}" dist/build-info.txt
+          objdump -p dist/quota-guard.dll | grep -q cliproxy_plugin_init
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quota-guard-windows-${{ matrix.goarch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  freebsd:
+    name: Build freebsd/amd64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test and build in FreeBSD VM
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        with:
+          release: '14.4'
+          arch: x86_64
+          sync: rsync
+          prepare: pkg install -y curl jq ca_root_nss
+          run: |
+            set -eu
+            go_version=$(awk '$1 == "go" { print $2; exit }' go.mod)
+            test -n "${go_version}"
+            archive="go${go_version}.freebsd-amd64.tar.gz"
+            expected=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all' | jq -er --arg archive "${archive}" '.[] | .files[] | select(.filename == $archive) | .sha256')
+            curl -fsSL "https://go.dev/dl/${archive}" -o "/tmp/${archive}"
+            test "$(sha256 -q "/tmp/${archive}")" = "${expected}"
+            rm -rf /tmp/go
+            tar -C /tmp -xzf "/tmp/${archive}"
+            export PATH=/tmp/go/bin:${PATH}
+            go test ./... -count=1
+            mkdir -p dist
+            CGO_ENABLED=1 go build -trimpath -buildvcs=false \
+              -ldflags '-s -w -buildid= -X main.pluginVersion=0.1.0-ci' \
+              -buildmode=c-shared -o dist/quota-guard.so ./cmd/quota-guard
+            CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+              -o dist/quota-guard-init-freebsd-amd64 ./cmd/quota-guard-init
+            rm -f dist/quota-guard.h
+            go version -m dist/quota-guard.so | tee dist/build-info.txt
+            grep -q 'GOOS=freebsd' dist/build-info.txt
+            grep -q 'GOARCH=amd64' dist/build-info.txt
+            nm -D --defined-only dist/quota-guard.so | awk '{print $NF}' | grep -qx cliproxy_plugin_init
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quota-guard-freebsd-amd64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7

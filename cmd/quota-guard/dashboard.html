@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quota Guard</title>
+<style>
+:root{color-scheme:light dark;font:100%/1.5 system-ui;--line:color-mix(in srgb,currentColor 20%,transparent)}
+body{margin:0}main{max-width:74rem;margin:auto;padding:clamp(1rem,3vw,2rem)}
+h1,h2,p{margin:0 0 .8rem}section{margin-top:2rem}dt{font-weight:600}dd{margin:0 0 .6rem;overflow-wrap:anywhere}
+.summary{display:flex;flex-wrap:wrap;gap:1rem 2.5rem}.scroll{overflow:auto}
+.warn{border-left:.25rem solid #cf7531;padding:.5rem .8rem}table{width:100%;min-width:44rem;border-collapse:collapse}
+th,td{padding:.55rem .7rem;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+small{display:block}ul{margin:0;padding-left:1.2rem}code{overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<h1>Quota Guard</h1>
+<dl class="summary">
+<div><dt>Quota worker</dt><dd>{{if not .Enabled}}Disabled{{else if .Running}}Running{{else}}Stopped{{end}}</dd></div>
+<div><dt>Default threshold</dt><dd>{{.ThresholdPercent}}%</dd></div>
+<div><dt>Last poll started</dt><dd>{{localTime .LastPoll}}</dd></div>
+<div><dt>Next scheduled release</dt><dd>{{localTime .NextRelease}}</dd></div>
+</dl>
+{{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
+<section aria-labelledby="accounts">
+<h2 id="accounts">Accounts</h2>
+<p>{{len .Accounts}} tracked · {{.ExcludedAccounts}} excluded · {{.DisabledAccounts}} disabled in CPA · Times shown in KST (Asia/Seoul)</p>
+{{if .Accounts}}
+<div class="scroll"><table>
+<thead><tr><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Latest quota</th><th scope="col">Last checked</th><th scope="col">Excluded at</th><th scope="col">Scheduled release</th></tr></thead>
+<tbody>{{range .Accounts}}
+<tr>
+<td>{{if .Name}}{{.Name}}{{else}}{{.ID}}{{end}}<small>{{.Provider}}</small>{{if and .Name .ID (ne .Name .ID)}}<small>Auth ID: <code>{{.ID}}</code></small>{{end}}</td>
+<td>{{statusLabel .}}{{if and .Disabled (ne .Status "manual_disabled")}} <small>Disabled in CPA</small>{{end}}{{if .Error}} <small>{{.Error}}</small>{{end}}
+{{if .Reasons}}<small>Exclusion reasons</small><ul>{{range .Reasons}}<li>{{.}}</li>{{end}}</ul>{{end}}</td>
+<td>{{if .Windows}}<ul>{{range .Windows}}<li>{{.ID}}: {{percent .RemainingPercent}} left <small>Provider reset: {{localTime .ResetAt}}</small>{{if not .ReleaseAt.IsZero}}<small>Window exclusion cutoff: {{localTime .ReleaseAt}}</small>{{end}}{{if or (not .ObservedAt.IsZero) .Source}}<small>Measured at: {{localTime .ObservedAt}}{{if eq .Source "response_headers"}} · Response headers{{else if eq .Source "poll"}} · Poll{{end}}</small>{{end}}</li>{{end}}</ul>{{else}}—{{end}}</td>
+<td>{{localTime .LastChecked}}</td>
+<td>{{localTime .ExcludedAt}}</td>
+<td>{{localTime .ReleaseAt}}</td>
+</tr>{{end}}</tbody>
+</table></div>
+{{else}}<p>No accounts to show yet.</p>{{end}}
+</section>
+<section aria-labelledby="settings">
+<h2 id="settings">Configuration</h2>
+<p>This dashboard is read-only. To change settings, go to <strong>Plugins → Installed</strong> in CPA Management Center and select the settings icon next to <strong>Quota Guard</strong>. You can also edit <code>plugins.configs.quota-guard</code> in CPA’s <code>config.yaml</code>.</p>
+<dl>
+<dt>State file path</dt><dd><code>{{.Settings.StatePath}}</code></dd>
+<dt>Poll interval</dt><dd>{{.Settings.PollIntervalSeconds}} seconds</dd>
+<dt>Request timeout</dt><dd>{{.Settings.RequestTimeoutSeconds}} seconds</dd>
+{{if .Settings.GoogleUltraVersion}}<dt>Google Ultra client version</dt><dd><code>{{.Settings.GoogleUltraVersion}}</code></dd>{{end}}
+</dl>
+</section>
+</main>
+</body>
+</html>

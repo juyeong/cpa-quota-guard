@@ -1,0 +1,10 @@
+/dist/
+/quota-guard-state.json
+/plugins/quota-guard-state.json
+/*.policy.json
+/plugins/*.policy.json
+/cmd/quota-guard/webdist/*
+!/cmd/quota-guard/webdist/.gitkeep
+*.so
+*.dylib
+*.dll

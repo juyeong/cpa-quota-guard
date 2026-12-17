@@ -1,0 +1,1 @@
+# Keeps Go-only tests runnable before the frontend is bundled.

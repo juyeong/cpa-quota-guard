@@ -1,0 +1,79 @@
+@import "tailwindcss" source("./");
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: ui-sans-serif, system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  color-scheme: light;
+  --radius: 0.625rem;
+  --background: oklch(0.982 0.007 170);
+  --foreground: oklch(0.236 0.032 174);
+  --card: oklch(0.998 0.003 170);
+  --primary: oklch(0.438 0.091 168);
+  --primary-foreground: oklch(0.99 0.01 170);
+  --muted: oklch(0.948 0.015 172);
+  --muted-foreground: oklch(0.458 0.027 175);
+  --accent: oklch(0.924 0.032 172);
+  --destructive: oklch(0.50 0.191 27);
+  --border: oklch(0.893 0.015 171);
+  --input: oklch(0.832 0.023 171);
+  --ring: oklch(0.570 0.114 168);
+  --success: oklch(0.432 0.101 153);
+  --warning: oklch(0.47 0.112 63);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.175 0.017 175);
+  --foreground: oklch(0.956 0.010 175);
+  --card: oklch(0.214 0.020 175);
+  --primary: oklch(0.819 0.121 167);
+  --primary-foreground: oklch(0.201 0.029 174);
+  --muted: oklch(0.268 0.023 174);
+  --muted-foreground: oklch(0.744 0.025 176);
+  --accent: oklch(0.33 0.043 173);
+  --destructive: oklch(0.736 0.142 24);
+  --border: oklch(0.326 0.028 174);
+  --input: oklch(0.42 0.033 174);
+  --ring: oklch(0.70 0.108 168);
+  --success: oklch(0.819 0.125 152);
+  --warning: oklch(0.836 0.131 82);
+}
+
+@layer base {
+  * { @apply border-border; }
+  body { @apply min-h-dvh bg-background font-sans text-foreground antialiased; }
+  button:not(:disabled) { cursor: pointer; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify and smoke-test (Linux x86-64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '1'
+      # Match the release build toolchain and libc rather than the runner's libc.
+      BUILD_IMAGE: golang:1.26.10-bookworm@sha256:5de7c99eb78ca5e515a4c340235d0955ec5964a5071c492c15503d7c267da473
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Verify and bundle Plugin Pages
+        run: |
+          npm --prefix web ci
+          npm --prefix web run typecheck
+          npm --prefix web test
+          npm --prefix web run build
+          node --check cmd/quota-guard/overview.js
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Check formatting and module files
+        run: |
+          test -z "$(gofmt -l .)"
+          go mod tidy -diff
+
+      - name: Check GitHub Actions workflow
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+        env:
+          GOTOOLCHAIN: auto
+
+      - name: Verify Go code
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+      - name: Build the native plugin and init helper
+        run: |
+          docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
+            --mount "type=bind,src=$PWD,dst=/src" --workdir /src \
+            -e GOTOOLCHAIN=local -e GOMODCACHE=/tmp/go-mod -e GOCACHE=/tmp/go-build \
+            "$BUILD_IMAGE" bash -euo pipefail -c '
+              mkdir -p dist
+              CGO_ENABLED=1 go build -trimpath -buildvcs=false -buildmode=c-shared -o dist/quota-guard.so ./cmd/quota-guard
+              CGO_ENABLED=0 go build -trimpath -buildvcs=false -o dist/quota-guard-init ./cmd/quota-guard-init
+            '
+
+      - name: Fetch the pinned CPA v8.1.24 plugin-capable binary
+        working-directory: dist
+        run: |
+          archive=CLIProxyAPI_8.1.24_linux_amd64.tar.gz
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            --output "$archive" "https://github.com/router-for-me/CLIProxyAPI/releases/download/v8.1.24/$archive"
+          printf '%s  %s\n' 6d0880bb50a93fd58470a9459b61036835a64f674f6598c5bf0f09b368058e25 "$archive" | sha256sum --check --strict
+          tar -xzf "$archive" cli-proxy-api
+
+      - name: Run the CPA integration smoke test offline
+        run: |
+          bash -n scripts/smoke-cpa.sh
+          docker run --rm --network none --platform linux/amd64 --user "$(id -u):$(id -g)" \
+            --mount "type=bind,src=$PWD,dst=/src,readonly" --workdir /src \
+            "$BUILD_IMAGE" bash scripts/smoke-cpa.sh dist/cli-proxy-api dist/quota-guard.so dist/quota-guard-init
