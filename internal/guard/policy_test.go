@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -112,7 +113,7 @@ func TestPolicyStoreSaveAndReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := info.Mode().Perm(); got != 0o600 {
+	if got := info.Mode().Perm(); runtime.GOOS != "windows" && got != 0o600 {
 		t.Errorf("file permissions = %04o", got)
 	}
 	data, err := os.ReadFile(path)
@@ -164,7 +165,11 @@ func TestPolicyStoreSaveAndReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if os.SameFile(info, replacement) || replacement.Mode().Perm() != 0o600 {
+	if runtime.GOOS == "windows" {
+		if !os.SameFile(info, replacement) {
+			t.Fatal("save did not preserve the destination file on Windows")
+		}
+	} else if os.SameFile(info, replacement) || replacement.Mode().Perm() != 0o600 {
 		t.Fatalf("save did not replace the original with a 0600 file: %04o", replacement.Mode().Perm())
 	}
 	if got := openTestPolicy(t, path).Current(); got.Revision != cleared.Revision || got.Rules == nil || len(got.Rules) != 0 {
