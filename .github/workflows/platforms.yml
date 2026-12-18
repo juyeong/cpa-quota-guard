@@ -191,7 +191,7 @@ jobs:
           EXPECTED_TARGET: ${{ matrix.expected_target }}
         run: |
           set -euo pipefail
-          go test ./... -count=1
+          REQUIRE_PLUGIN_PAGES_BUNDLE=1 go test ./... -count=1
           test "$(go env GOOS)" = windows
           test "$(go env GOARCH)" = "${GOARCH}"
           actual_target="$("${CC}" -dumpmachine)"
@@ -260,7 +260,7 @@ jobs:
             rm -rf /tmp/go
             tar -C /tmp -xzf "/tmp/${archive}"
             export PATH=/tmp/go/bin:${PATH}
-            go test ./... -count=1
+            REQUIRE_PLUGIN_PAGES_BUNDLE=1 go test ./... -count=1
             mkdir -p dist
             CGO_ENABLED=1 go build -trimpath -buildvcs=false \
               -ldflags '-s -w -buildid= -X main.pluginVersion=0.1.0-ci' \
