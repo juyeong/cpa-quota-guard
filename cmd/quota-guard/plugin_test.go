@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -211,6 +212,27 @@ func TestLifecycleAndManagementRoutes(t *testing.T) {
 	payload, _ := json.Marshal(req)
 	if _, err := p.call(methodReconfigure, payload); err == nil {
 		t.Fatal("plugin restarted after shutdown")
+	}
+}
+
+func TestEmbeddedPluginPagesBundle(t *testing.T) {
+	if pageBundle == nil {
+		if os.Getenv("REQUIRE_PLUGIN_PAGES_BUNDLE") != "1" {
+			t.Skip("Plugin Pages bundle is not built in this checkout")
+		}
+		t.Fatal("Plugin Pages bundle is missing; run npm --prefix web run build before packaging")
+	}
+	for name, content := range map[string][]byte{
+		"index.html": pageBundle.html,
+		"app.js":     pageBundle.script,
+		"app.css":    pageBundle.style,
+	} {
+		if len(content) == 0 {
+			t.Errorf("embedded Plugin Pages asset %s is empty", name)
+		}
+	}
+	if !bytes.Contains(pageBundle.script, []byte("Policy")) || !bytes.Contains(pageBundle.script, []byte("Diagnostics")) {
+		t.Fatal("embedded Plugin Pages script does not contain the Policy and Diagnostics tabs")
 	}
 }
 

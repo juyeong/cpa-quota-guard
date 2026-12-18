@@ -61,6 +61,8 @@ jobs:
           go test -race -count=1 ./...
 
       - name: Build the native plugin and init helper
+        env:
+          REQUIRE_PLUGIN_PAGES_BUNDLE: '1'
         run: |
           docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
             --mount "type=bind,src=$PWD,dst=/src" --workdir /src \
