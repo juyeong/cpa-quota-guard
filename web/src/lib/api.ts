@@ -26,6 +26,7 @@ export interface AccountStatus {
   excluded_at?: string
   release_at?: string
   last_checked?: string
+  retry_at?: string
   quota_check_issue?: "lookup_failed" | "no_quota_reading"
   error?: string
 }

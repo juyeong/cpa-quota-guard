@@ -129,6 +129,7 @@ type diskState struct {
 	Protections       map[string]protection       `json:"protections"`
 	ReleasedWindows   map[string][]releasedWindow `json:"released_windows,omitempty"`
 	ReleaseWatermarks map[string]time.Time        `json:"release_watermarks,omitempty"`
+	PollRetries       map[string]pollRetry        `json:"poll_retries,omitempty"`
 }
 
 func cloneReleaseWatermarks(watermarks map[string]time.Time) map[string]time.Time {
@@ -176,6 +177,12 @@ func loadState(path string) (diskState, error) {
 	}
 	if stored.ReleaseWatermarks == nil {
 		stored.ReleaseWatermarks = map[string]time.Time{}
+	}
+	for key, retry := range stored.PollRetries {
+		if key == "" || retry.AuthIndex == "" || retry.Until.IsZero() {
+			// Invalid optional backoff data must not prevent restoring exclusions.
+			delete(stored.PollRetries, key)
+		}
 	}
 	for key, at := range stored.ReleaseWatermarks {
 		if key == "" || at.IsZero() {

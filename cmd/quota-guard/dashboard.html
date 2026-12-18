@@ -36,7 +36,7 @@ small{display:block}ul{margin:0;padding-left:1.2rem}code{overflow-wrap:anywhere}
 <td>{{statusLabel .}}{{if and .Disabled (ne .Status "manual_disabled")}} <small>Disabled in CPA</small>{{end}}{{if .Error}} <small>{{.Error}}</small>{{end}}
 {{if .Reasons}}<small>Exclusion reasons</small><ul>{{range .Reasons}}<li>{{.}}</li>{{end}}</ul>{{end}}</td>
 <td>{{if .Windows}}<ul>{{range .Windows}}<li>{{.ID}}: {{percent .RemainingPercent}} left <small>Provider reset: {{localTime .ResetAt}}</small>{{if not .ReleaseAt.IsZero}}<small>Window exclusion cutoff: {{localTime .ReleaseAt}}</small>{{end}}{{if or (not .ObservedAt.IsZero) .Source}}<small>Measured at: {{localTime .ObservedAt}}{{if eq .Source "response_headers"}} · Response headers{{else if eq .Source "poll"}} · Poll{{end}}</small>{{end}}</li>{{end}}</ul>{{else}}—{{end}}</td>
-<td>{{localTime .LastChecked}}</td>
+<td>{{localTime .LastChecked}}{{if not .RetryAt.IsZero}}<small>Quota checks paused until: {{localTime .RetryAt}}</small>{{end}}</td>
 <td>{{localTime .ExcludedAt}}</td>
 <td>{{localTime .ReleaseAt}}</td>
 </tr>{{end}}</tbody>

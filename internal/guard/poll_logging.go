@@ -13,29 +13,28 @@ const (
 	skipDisabled    = "disabled_in_cpa"
 	skipIdentity    = "missing_account_identity"
 	skipUnsupported = "unsupported_source"
-	skipExcluded    = "already_excluded"
+	skipRetryAfter  = "retry_after"
 )
 
 type pollSkip struct {
-	account   quota.Account
-	reason    string
-	releaseAt time.Time
+	account quota.Account
+	reason  string
+	retryAt time.Time
 }
 
-// Check conditions in the same order used to decide whether a lookup runs.
-func (e *Engine) pollSkipReason(a quota.Account, started time.Time) (string, time.Time) {
+// Routing exclusions do not stop read-only quota checks: a later poll may
+// confirm that an excluded account has recovered.
+func pollSkipReason(a quota.Account) string {
 	switch {
 	case a.Disabled:
-		return skipDisabled, time.Time{}
+		return skipDisabled
 	case accountKey(a) == "" || a.Name == "" || strings.TrimSpace(a.AuthIndex) == "":
-		return skipIdentity, time.Time{}
+		return skipIdentity
 	case !quota.Supports(a):
-		return skipUnsupported, time.Time{}
+		return skipUnsupported
+	default:
+		return ""
 	}
-	if at := (*e.exclusions.Load())[candidateKey(a.Provider, a.ID)]; at.After(started) {
-		return skipExcluded, at
-	}
-	return "", time.Time{}
 }
 
 // pollLog is owned by the engine loop. A round completes after all scheduled
@@ -64,8 +63,8 @@ func (e *Engine) logQuotaSkip(round *pollLog, skip pollSkip) {
 		delete(fields, "auth")
 	}
 	fields["poll_id"], fields["reason"] = round.id, skip.reason
-	if !skip.releaseAt.IsZero() {
-		fields["release_at"] = skip.releaseAt.UTC().Format(time.RFC3339Nano)
+	if !skip.retryAt.IsZero() {
+		fields["retry_at"] = skip.retryAt.Format(time.RFC3339Nano)
 	}
 	e.log("debug", "quota_check_skipped", "Skipped account quota check.", fields)
 }
@@ -161,7 +160,7 @@ func (e *Engine) logPollCompleted(round *pollLog) {
 	fields["skipped"] = strconv.Itoa(skipped)
 	for reason, key := range map[string]string{
 		skipDisabled: "skipped_disabled", skipIdentity: "skipped_missing_identity",
-		skipUnsupported: "skipped_unsupported", skipExcluded: "skipped_excluded",
+		skipUnsupported: "skipped_unsupported", skipRetryAfter: "skipped_retry_after",
 	} {
 		if count := round.skipped[reason]; count > 0 {
 			fields[key] = strconv.Itoa(count)

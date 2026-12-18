@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/juyeong/cpa-quota-guard/internal/quota"
 )
@@ -31,6 +34,7 @@ type httpRequest struct {
 
 type httpResponse struct {
 	StatusCode int
+	Headers    http.Header
 	Body       []byte
 }
 
@@ -100,12 +104,40 @@ func (c *Client) Call(ctx context.Context, authIndex, method, upstream string, h
 		return nil, fmt.Errorf("%w status", quota.ErrInvalidResponse)
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return nil, quota.UpstreamHTTPError{StatusCode: res.StatusCode}
+		failure := quota.UpstreamHTTPError{StatusCode: res.StatusCode}
+		if res.StatusCode == http.StatusTooManyRequests {
+			failure.RetryAt = quotaRetryAt(res.Headers, time.Now().UTC())
+		}
+		return nil, failure
 	}
 	if len(res.Body) > bodyLimit || !json.Valid(res.Body) {
 		return nil, fmt.Errorf("%w body", quota.ErrInvalidResponse)
 	}
 	return json.RawMessage(res.Body), nil
+}
+
+// Accept only the two Retry-After wire formats and never return raw headers.
+func quotaRetryAt(headers http.Header, now time.Time) time.Time {
+	var values []string
+	for key, entries := range headers {
+		if strings.EqualFold(key, "Retry-After") {
+			values = append(values, entries...)
+		}
+	}
+	if len(values) != 1 {
+		return time.Time{}
+	}
+	value := strings.TrimSpace(values[0])
+	if seconds, err := strconv.ParseUint(value, 10, 64); err == nil {
+		if seconds > 0 && seconds <= math.MaxInt64/uint64(time.Second) {
+			return now.Add(time.Duration(seconds) * time.Second)
+		}
+		return time.Time{}
+	}
+	if at, err := http.ParseTime(value); err == nil && at.After(now) {
+		return at.UTC()
+	}
+	return time.Time{}
 }
 
 func (c *Client) doHTTP(ctx context.Context, request httpRequest) (httpResponse, error) {

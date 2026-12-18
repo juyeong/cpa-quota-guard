@@ -16,7 +16,9 @@ func (p *plugin) handleUsage(raw []byte) ([]byte, *rpcError) {
 	// Ignore client, billing and model data. Only normalized windows leave this callback.
 	var usage struct {
 		AuthID, AuthIndex, Provider string
+		TraceID                     string
 		RequestedAt                 time.Time
+		Failed                      bool
 		ResponseHeaders             http.Header
 	}
 	if err := json.Unmarshal(raw, &usage); err != nil {
@@ -25,7 +27,7 @@ func (p *plugin) handleUsage(raw []byte) ([]byte, *rpcError) {
 	if usage.AuthID != "" && usage.AuthIndex != "" {
 		windows, at := quota.FromResponseHeaders(usage.Provider, usage.ResponseHeaders, usage.RequestedAt, time.Now())
 		if len(windows) != 0 {
-			engine.Observe(quota.Account{ID: usage.AuthID, AuthIndex: usage.AuthIndex, Provider: usage.Provider}, windows, at)
+			engine.Observe(quota.Account{ID: usage.AuthID, AuthIndex: usage.AuthIndex, Provider: usage.Provider}, windows, at, usage.RequestedAt, usage.TraceID, !usage.Failed)
 		}
 	}
 	return okEnvelope(struct{}{})

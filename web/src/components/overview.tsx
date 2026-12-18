@@ -15,6 +15,7 @@ function AccountDetails({ account }: { account: AccountStatus }) {
       <div className="space-y-1 text-xs text-muted-foreground">
         <p className="wrap-anywhere">Auth ID: <code>{account.id}</code></p>
         {hasTime(account.last_checked) && <p>Last checked: {time(account.last_checked)}</p>}
+        {hasTime(account.retry_at) && <p>Quota checks paused until: {time(account.retry_at)}</p>}
         {hasTime(account.excluded_at) && <p>Excluded: {time(account.excluded_at)}</p>}
         {account.error && <p className="text-destructive wrap-anywhere">{account.error}</p>}
       </div>

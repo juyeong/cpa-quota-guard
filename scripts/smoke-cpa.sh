@@ -101,9 +101,15 @@ class Upstream(http.server.BaseHTTPRequestHandler):
         provider, name = self.account(QUOTA_PATHS)
         if name is None:
             return
+        if name in self.server.retry_after:
+            self.send_response(429)
+            self.send_header('Retry-After', self.server.retry_after[name])
+            self.end_headers()
+            return
         # When enabled, every fixture (including the manually disabled one)
         # would trigger protection if queried. No request should query manual.
-        used, reset = (95 if self.server.low_quota else 20), int(time.time()) + FIVE_HOUR_LEAD + 300
+        used = 95 if self.server.low_quota else 20
+        reset = self.server.quota_reset or int(time.time()) + FIVE_HOUR_LEAD + 300
         if provider == 'codex':
             payload = {'rate_limit': {'primary_window': {
                 'used_percent': used, 'limit_window_seconds': 18000,
@@ -185,6 +191,8 @@ def local_upstream(work):
         server.authorities = {f'{host}:443'.encode() for host in HOSTS}
         server.hits = []
         server.low_quota = False
+        server.quota_reset = None
+        server.retry_after = {}
         server.omit_reset = False
         server.next_headers = {}
         server.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -230,7 +238,8 @@ def until(description, predicate, timeout=10):
 
 
 @contextlib.contextmanager
-def run_cpa(work, proxy, cert, *, plugins, management, providers=('codex',), threshold=None, seed_config=False, file_logs=False, debug=False):
+def run_cpa(work, proxy, cert, *, plugins, management, providers=('codex',), threshold=None,
+            seed_config=False, file_logs=False, debug=False, poll_interval=60):
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
@@ -238,7 +247,7 @@ def run_cpa(work, proxy, cert, *, plugins, management, providers=('codex',), thr
     # tests omit it entirely rather than just leaving it out of their requests.
     secret = f'  secret-key: "{UI_KEY}"\n' if management else ''
     threshold_config = f'      threshold_percent: {threshold}\n' if threshold is not None else ''
-    timing_config = '' if seed_config else '      poll_interval_seconds: 60\n      request_timeout_seconds: 3\n'
+    timing_config = '' if seed_config else f'      poll_interval_seconds: {poll_interval}\n      request_timeout_seconds: 3\n'
     models = {MODELS[provider] for provider in providers}
     (work / 'config.yaml').write_text(f'''config-version: 8
 server:
@@ -520,14 +529,88 @@ def run(work, upstream, cert):
         check(request(port, POLICY, UI_KEY, change, method='PUT')[0] == 409, 'stale policy save was accepted')
         check(protections(state) == before and len(upstream.hits) == checks_before,
               'saving or previewing a policy changed exclusions or contacted upstream')
+    def quota_hits_since(offset):
+        return sorted(hit for hit in upstream.hits[offset:] if hit[0] == 'GET')
+
+    codex_hits = [('GET', QUOTA_PATHS['codex'], name) for name in ('early', 'late')]
+    check(quota_hits_since(hits_before) == codex_hits, 'expected one check per enabled account')
+    hits_before = len(upstream.hits)
     with run_cpa(work, proxy, cert, plugins=True, management=True) as port:
+        def rechecked():
+            accounts = {row['id']: row for row in get_json(port, STATUS)['accounts']}
+            for record in before.values():
+                row = accounts.get(record['id'], {})
+                checked = row.get('last_checked')
+                if not checked or dt.datetime.fromisoformat(checked) <= dt.datetime.fromisoformat(record['last_checked']):
+                    return False
+                check(row['status'] == 'excluded', row)
+            return True
+
+        until('excluded accounts to show fresh low readings', rechecked)
         saved_policy = get_json(port, POLICY)
         check(saved_policy['rules'] == rules and protections(state) == before, (saved_policy, protections(state)))
+    check(quota_hits_since(hits_before) == codex_hits, 'expected excluded accounts to be rechecked')
     (state.parent / (state.name + '.policy.json')).unlink()
-    check(original == file_snapshot(work / 'auths'), 'quota polling/exclusion changed a credential file')
-    quota_hits = [hit for hit in upstream.hits[hits_before:] if hit[0] == 'GET']
-    check(sorted(quota_hits) == [('GET', QUOTA_PATHS['codex'], name) for name in ('early', 'late')],
-          ('expected quota checks only for enabled accounts', quota_hits))
+
+    # Prove recovery on a regular poll while CPA stays running. Simulate a
+    # provider-side reset that restores quota without moving the reset date.
+    state.write_text(json.dumps({'version': 2, 'protections': {}}))
+    upstream.quota_reset = int(time.time()) + FIVE_HOUR_LEAD + 300
+    hits_before = len(upstream.hits)
+    with run_cpa(work, proxy, cert, plugins=True, management=False) as port:
+        check(request(port, CREDENTIALS)[0] == 404, 'CPA management must be disabled')
+        def both_excluded():
+            current = protections(state)
+            return current if set(current) == set(keys.values()) else None
+
+        protected = until('startup poll to exclude both accounts', both_excluded)
+        infer(port, upstream, None, settle=2)
+        check(quota_hits_since(hits_before) == codex_hits, 'expected one startup check per enabled account')
+        upstream.low_quota = False
+        until('the next scheduled poll to remove both exclusions', lambda: not protections(state), timeout=90)
+        check(all(dt.datetime.now(dt.timezone.utc) < dt.datetime.fromisoformat(row['release_at'])
+                  for row in protected.values()), 'scheduled expiry cannot satisfy the recovery check')
+        infer(port, upstream, 'late', settle=2)
+    check(quota_hits_since(hits_before) == sorted(codex_hits * 2), 'expected one startup and one recovery check per enabled account')
+    upstream.quota_reset = None
+    check(original == file_snapshot(work / 'auths'), 'quota polling/exclusion/recovery changed a credential file')
+
+    # One account is still low; the other has reset while its read-only quota
+    # endpoint is rate-limited for three days. Use its real inference response
+    # to confirm recovery without bypassing Retry-After or rewriting auths.
+    state.write_text(json.dumps({'version': 2, 'protections': protected}))
+    upstream.low_quota = True
+    upstream.retry_after = {'late': 3 * 86400}
+    upstream.quota_reset = int(time.time()) + FIVE_HOUR_LEAD + 180
+    hits_before = len(upstream.hits)
+    with run_cpa(work, proxy, cert, plugins=True, management=False) as port:
+        check(request(port, CREDENTIALS)[0] == 404, 'CPA management must be disabled')
+        until('the rate-limited quota deadline to be saved',
+              lambda: keys['late.json'] in json.loads(state.read_text()).get('poll_retries', {}))
+        check(keys['late.json'] in protections(state), 'the quota 429 removed protection by itself')
+        upstream.next_headers['codex'] = (
+            ('X-Codex-Primary-Window-Minutes', '300'),
+            ('X-Codex-Primary-Used-Percent', '0'),
+            ('X-Codex-Primary-Reset-At', int(dt.datetime.fromisoformat(
+                protected[keys['late.json']]['windows'][0]['reset_at']).timestamp())),
+        )
+        infer(port, upstream, 'late')
+        until('healthy inference headers to release the rate-limited account',
+              lambda: set(protections(state)) == {keys['early.json']})
+        check(dt.datetime.now(dt.timezone.utc) < dt.datetime.fromisoformat(
+            protected[keys['late.json']]['release_at']), 'scheduled expiry cannot satisfy the rate-limited recovery check')
+        infer(port, upstream, 'late', settle=2)
+    # Restart while the 429 deadline is active. The unprotected, recovered
+    # account must route normally but must not contact the quota endpoint.
+    check(quota_hits_since(hits_before) == codex_hits, 'recovery bypassed quota backoff')
+    hits_before = len(upstream.hits)
+    with run_cpa(work, proxy, cert, plugins=True, management=False) as port:
+        until('startup quota check for the other account', lambda: bool(quota_hits_since(hits_before)))
+        infer(port, upstream, 'late')
+    check(quota_hits_since(hits_before) == [codex_hits[0]], 'restart bypassed quota backoff')
+    check(original == file_snapshot(work / 'auths'), 'rate-limited recovery changed a credential file')
+    upstream.quota_reset = None
+    upstream.retry_after = {}
 
     # Start fresh with healthy quota polls for both providers. From then on
     # only inference response headers can cause new protections.
@@ -542,7 +625,8 @@ def run(work, upstream, cert):
 
     startup_hits = sorted(('GET', path, name) for path in QUOTA_PATHS.values()
                           for name in ('early', 'late'))
-    with run_cpa(work, proxy, cert, plugins=True, management=False, providers=MODELS, threshold=35) as port:
+    with run_cpa(work, proxy, cert, plugins=True, management=False, providers=MODELS,
+                 threshold=35, poll_interval=180) as port:
         check(request(port, CREDENTIALS)[0] == 404, 'CPA management must be disabled')
         until('one healthy startup quota request per enabled account',
               lambda: quota_hits_since_start() == startup_hits)
@@ -666,6 +750,6 @@ with tempfile.TemporaryDirectory(prefix='quota-guard-smoke-') as tmp:
             if log.exists():
                 print(log.read_text(errors='replace'), file=sys.stderr)
             raise
-print('CPA: visual config metadata, keyless routing and release, all-candidate exclusion, unchanged credentials, and authenticated dashboard passed.')
+print('CPA: visual config metadata, keyless routing, scheduled release, quota recovery with and without Retry-After, all-candidate exclusion, unchanged credentials, and authenticated dashboard passed.')
 print('Codex and Claude: keyless passive quota at the configured 35% boundary, normal and streaming exclusion, and release without extra polls passed.')
 PY

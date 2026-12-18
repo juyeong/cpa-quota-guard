@@ -145,7 +145,7 @@ export function PolicyEditor({ draft, busy, policyUnavailable, onChange, onSave,
       <Card className="gap-4">
         <CardHeader>
           <CardTitle><h2>Quota policy</h2></CardTitle>
-          <CardDescription>Quota Guard excludes an account only if its remaining quota is below the threshold and the window’s exclusion cutoff is still in the future. Policy changes apply to new measurements. Existing exclusions keep their scheduled release times.</CardDescription>
+          <CardDescription>Quota Guard excludes an account only if its remaining quota is below the threshold and the window’s exclusion cutoff is still in the future. Saving does not change active exclusions. A fresh quota check can release an account early if its quota has recovered.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3">
           <p className="text-sm"><strong>Default threshold: {percent(policy.threshold_percent)}</strong> <span className="text-muted-foreground">· Set in CPA settings</span></p>

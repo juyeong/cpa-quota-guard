@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 )
@@ -180,10 +181,23 @@ func requireWindows(windows []Window, err error) ([]Window, error) {
 	return windows, nil
 }
 
-// UpstreamHTTPError carries only a validated upstream status, never the response.
-type UpstreamHTTPError struct{ StatusCode int }
+// UpstreamHTTPError carries only a validated status and an optional retry
+// deadline, never raw response headers or body.
+type UpstreamHTTPError struct {
+	StatusCode int
+	RetryAt    time.Time
+}
 
 func (e UpstreamHTTPError) Error() string { return fmt.Sprintf("quota upstream HTTP %d", e.StatusCode) }
+
+// RetryDeadline returns the validated Retry-After deadline of a quota 429.
+func RetryDeadline(err error) time.Time {
+	var upstream UpstreamHTTPError
+	if errors.As(err, &upstream) && upstream.StatusCode == http.StatusTooManyRequests {
+		return upstream.RetryAt
+	}
+	return time.Time{}
+}
 
 // Never wrap raw caller errors: they may contain upstream bodies, URL query
 // strings or headers with credentials. Preserve only safe classifications.

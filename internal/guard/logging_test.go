@@ -208,34 +208,28 @@ func TestPollSkipLogsExplainUncheckedAccounts(t *testing.T) {
 		account quota.Account
 		reason  string
 	}{
-		{active, ""}, {a, skipExcluded}, {disabled, skipDisabled}, {missing, skipIdentity}, {unsupported, skipUnsupported},
+		{active, ""}, {a, ""}, {disabled, skipDisabled}, {missing, skipIdentity}, {unsupported, skipUnsupported},
 	} {
-		reason, until := e.pollSkipReason(tc.account, *now)
+		reason := pollSkipReason(tc.account)
 		if reason != tc.reason {
 			t.Fatalf("skip reason = %q, want %q", reason, tc.reason)
 		}
 		if reason == "" {
-			e.logQuotaCheck(round, quotaResult{account: tc.account, failure: quota.ErrUnsupported}, "unsupported_source")
+			e.logQuotaCheck(round, lowQuota(tc.account, *now, reset), "below_threshold")
 			continue
 		}
-		e.logQuotaSkip(round, pollSkip{account: tc.account, reason: reason, releaseAt: until})
+		e.logQuotaSkip(round, pollSkip{account: tc.account, reason: reason})
 		entry := (*logs)[len(*logs)-1]
 		if entry.level != "debug" || entry.event != "quota_check_skipped" || entry.fields["auth"] != tc.account.ID || entry.fields["poll_id"] != round.id || entry.fields["reason"] != reason {
 			t.Fatalf("wrong skip log: %+v", entry)
 		}
-		if reason == skipExcluded && entry.fields["release_at"] != reset.Format(time.RFC3339Nano) {
-			t.Fatalf("missing release deadline: %+v", entry)
-		}
 	}
 	e.logPollCompleted(round)
 	entry := (*logs)[len(*logs)-1]
-	for key, want := range map[string]string{"discovered": "5", "checked": "1", "skipped": "4", "unsupported": "1", "skipped_disabled": "1", "skipped_missing_identity": "1", "skipped_unsupported": "1", "skipped_excluded": "1"} {
+	for key, want := range map[string]string{"discovered": "5", "checked": "2", "skipped": "3", "measured": "2", "unsupported": "0", "skipped_disabled": "1", "skipped_missing_identity": "1", "skipped_unsupported": "1"} {
 		if got := entry.fields[key]; got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
-	}
-	if reason, _ := e.pollSkipReason(a, reset); reason != "" {
-		t.Fatalf("expired exclusion still skips quota checks: %s", reason)
 	}
 }
 

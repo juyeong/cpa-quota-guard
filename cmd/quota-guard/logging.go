@@ -30,9 +30,9 @@ func formatLogMessage(event, message string, fields map[string]string) string {
 	}
 	writeField("event", event)
 	priority := []string{"poll_id", "operation", "reason", "http_status", "outcome", "decision", "source",
-		"discovered", "checked", "skipped", "skipped_disabled", "skipped_missing_identity", "skipped_unsupported", "skipped_excluded",
+		"discovered", "checked", "skipped", "skipped_disabled", "skipped_missing_identity", "skipped_unsupported",
 		"measured", "unmeasured", "unsupported", "failed", "new_exclusions", "elapsed_ms",
-		"threshold_percent", "release_at", "window", "window_count", "windows"}
+		"threshold_percent", "release_at", "retry_at", "window", "window_count", "windows"}
 	for _, key := range priority {
 		if value, ok := fields[key]; ok {
 			writeField(key, value)

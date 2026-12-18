@@ -361,7 +361,7 @@ func TestBlankAuthIndexRoundTripsAndSkipsPolling(t *testing.T) {
 	now := time.Now().UTC()
 	e.now = func() time.Time { return now }
 	e.applyAccounts(pollEvent{accounts: []quota.Account{a}, started: now})
-	if reason, _ := e.pollSkipReason(a, now); reason != skipIdentity {
+	if reason := pollSkipReason(a); reason != skipIdentity {
 		t.Fatalf("blank auth index should be skipped as missing identity, got %q", reason)
 	}
 	observed := a

@@ -73,8 +73,10 @@
     } else {
       quota.textContent = '—';
     }
+    const checked = node('td', time(account.last_checked));
+    if (account.retry_at) checked.append(node('small', `Quota checks paused until: ${time(account.retry_at)}`));
     const row = node('tr');
-    row.append(name, status, quota, node('td', time(account.last_checked)),
+    row.append(name, status, quota, checked,
       node('td', time(account.excluded_at)), node('td', time(account.release_at)));
     return row;
   }

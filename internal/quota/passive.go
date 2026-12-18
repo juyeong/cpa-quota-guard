@@ -25,6 +25,19 @@ func SupportsResponseHeaders(provider string) bool {
 	}
 }
 
+// SupportsResponseWindow reports whether one usage response can measure this
+// window. Scoped or provider-specific windows need the active quota endpoint.
+func SupportsResponseWindow(provider, id string) bool {
+	switch providerKey(provider) {
+	case "codex":
+		return id == "five-hour" || id == "weekly"
+	case "claude":
+		return id == "five-hour" || id == "seven-day"
+	default:
+		return false
+	}
+}
+
 // FromResponseHeaders reads measured account quota for Claude and Codex. The
 // upstream response Date anchors the sample, with requestedAt as a fallback
 // if Date is absent. Usage can arrive well after the headers of a streaming

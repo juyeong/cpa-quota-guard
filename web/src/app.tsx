@@ -151,7 +151,7 @@ export function App() {
       if (pending.current !== controller) return false
       setDraft(newDraft(next))
       setEvaluation(null)
-      setMessage({ text: "Policy saved. Active exclusions keep their scheduled release times." })
+      setMessage({ text: "Policy saved. Saving does not change active exclusions." })
       return true
     } catch (problem) {
       if (pending.current === controller && problem instanceof api.APIError && problem.status === 409) {

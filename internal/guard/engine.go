@@ -91,6 +91,7 @@ type AccountStatus struct {
 	ReleaseAt       time.Time      `json:"release_at,omitzero"`
 	LastChecked     time.Time      `json:"last_checked,omitzero"`
 	QuotaCheckIssue string         `json:"quota_check_issue,omitempty"`
+	RetryAt         time.Time      `json:"retry_at,omitzero"`
 	Error           string         `json:"error,omitempty"`
 
 	// previousStatus preserves the last live status while CPA disables an
@@ -113,13 +114,16 @@ type Snapshot struct {
 }
 
 type quotaResult struct {
-	account quota.Account
-	windows []quota.Window
-	checked time.Time
-	failure error
-	passive bool
-	elapsed time.Duration
-	pollID  string
+	account     quota.Account
+	windows     []quota.Window
+	checked     time.Time
+	failure     error
+	passive     bool
+	trace       string
+	requestedAt time.Time
+	successful  bool
+	elapsed     time.Duration
+	pollID      string
 }
 
 type pollEvent struct {
@@ -154,6 +158,7 @@ type Engine struct {
 	started         atomic.Bool
 	snapshot        atomic.Pointer[Snapshot]
 	exclusions      atomic.Pointer[map[string]time.Time]
+	retries         pollRetries
 }
 
 func New(cfg Config, backend Backend, logger LogFunc) (*Engine, error) {
@@ -191,7 +196,13 @@ func NewWithPolicy(cfg Config, backend Backend, logger LogFunc, policy *PolicySt
 			}
 		}
 	}
+	if e.state.PollRetries == nil {
+		e.state.PollRetries = make(map[string]pollRetry)
+	}
+	e.retries.entries = make(map[string]retryEntry)
+	e.retries.traces = make(map[string]time.Time)
 	e.publishExclusions()
+	e.syncPollRetries()
 	e.publish(false)
 	return e, nil
 }
@@ -311,6 +322,13 @@ func (e *Engine) publish(running bool) {
 		}
 		s.Accounts = append(s.Accounts, row)
 	}
+	for i := range s.Accounts {
+		row := &s.Accounts[i]
+		key := candidateKey(row.Provider, row.ID)
+		if r := e.state.PollRetries[key]; !row.Disabled && r.AuthIndex == e.inventory[key].AuthIndex && r.Until.After(now) {
+			row.RetryAt = r.Until
+		}
+	}
 	sort.Slice(s.Accounts, func(i, j int) bool {
 		a, b := s.Accounts[i], s.Accounts[j]
 		if a.Provider != b.Provider {
@@ -331,6 +349,7 @@ func (e *Engine) update(key string, p *protection, pollID string) bool {
 	next := diskState{
 		Version: stateVersion, Protections: make(map[string]protection, len(e.state.Protections)+1),
 		ReleasedWindows: cloneReleasedWindows(e.state.ReleasedWindows), ReleaseWatermarks: cloneReleaseWatermarks(e.state.ReleaseWatermarks),
+		PollRetries: e.state.PollRetries,
 	}
 	for id, existing := range e.state.Protections {
 		next.Protections[id] = existing
@@ -349,6 +368,9 @@ func (e *Engine) update(key string, p *protection, pollID string) bool {
 			fields = accountLogFields(p.account())
 			fields["operation"] = "save_exclusion"
 		} else if previous, exists := e.state.Protections[key]; exists {
+			if next.ReleaseWatermarks[key].Before(previous.ReleaseAt) {
+				fields["operation"] = "remove_recovered_exclusion"
+			}
 			for name, value := range accountLogFields(previous.account()) {
 				fields[name] = value
 			}
@@ -360,6 +382,7 @@ func (e *Engine) update(key string, p *protection, pollID string) bool {
 		return false
 	}
 	e.state = next
+	e.syncPollRetries()
 	e.publishExclusions()
 	if p != nil && e.logger != nil && p.ReleaseAt.After(previousDeadline) && p.ReleaseAt.After(e.now()) {
 		e.trackRelease(*p)
@@ -374,12 +397,12 @@ func (e *Engine) update(key string, p *protection, pollID string) bool {
 
 // Observe queues normalized usage measurements without blocking CPA's usage
 // dispatcher on state writes. Periodic polling still runs if the queue fills.
-func (e *Engine) Observe(account quota.Account, windows []quota.Window, at time.Time) {
+func (e *Engine) Observe(account quota.Account, windows []quota.Window, at, requestedAt time.Time, trace string, successful bool) {
 	if !e.cfg.Enabled || !quota.SupportsResponseHeaders(account.Provider) || accountKey(account) == "" || len(windows) == 0 || at.IsZero() {
 		return
 	}
 	select {
-	case e.observations <- quotaResult{account: account, windows: windows, checked: at, passive: true}:
+	case e.observations <- quotaResult{account: account, windows: windows, checked: at, passive: true, trace: trace, requestedAt: requestedAt, successful: successful}:
 	default:
 	}
 }
@@ -493,8 +516,16 @@ func (e *Engine) poll(ctx context.Context, out chan<- pollEvent) {
 	var workers sync.WaitGroup
 	limit := make(chan struct{}, pollConcurrency)
 	for _, account := range accounts {
-		if reason, releaseAt := e.pollSkipReason(account, started); reason != "" {
-			if e.logger != nil && !send(pollEvent{skipped: &pollSkip{account: account, reason: reason, releaseAt: releaseAt}}) {
+		reason := pollSkipReason(account)
+		var retryAt time.Time
+		if reason == "" {
+			retryAt = e.retryAt(account, e.now())
+			if !retryAt.IsZero() {
+				reason = skipRetryAfter
+			}
+		}
+		if reason != "" {
+			if e.logger != nil && !send(pollEvent{skipped: &pollSkip{account: account, reason: reason, retryAt: retryAt}}) {
 				workers.Wait()
 				return
 			}
@@ -590,6 +621,12 @@ func (e *Engine) applyAccounts(event pollEvent) {
 	}
 	e.rows = nextRows
 	e.inventory = inventory
+	for key, retry := range e.state.PollRetries {
+		if !retry.Until.After(event.started) || (inventory[key].AuthIndex != "" && inventory[key].AuthIndex != retry.AuthIndex) {
+			delete(e.state.PollRetries, key)
+		}
+	}
+	e.syncPollRetries()
 }
 
 func (e *Engine) runDue(ctx context.Context) {
@@ -627,6 +664,13 @@ func (e *Engine) applyQuota(ctx context.Context, result quotaResult) string {
 	if !exists || a.Name == "" || row.Disabled {
 		return "account_unavailable"
 	}
+	if a.AuthIndex != "" && a.AuthIndex != result.account.AuthIndex {
+		return "older_credential"
+	}
+	now := e.now().UTC()
+	// Backoff constrains the next network call, not the observation order.
+	// A newer usage observation or a due release does not cancel a 429.
+	e.recordPollRetry(ctx, a, result, now)
 	source := sourcePoll
 	if result.passive {
 		source = sourceResponse
@@ -638,13 +682,9 @@ func (e *Engine) applyQuota(ctx context.Context, result quotaResult) string {
 		return "before_last_release"
 	}
 	record, alreadyExcluded := e.state.Protections[key]
-	// Polling still skips excluded accounts. A passive or in-flight poll
-	// observation for a different window may extend protection, but cannot
-	// shorten the deadline or replace an existing reason.
-	if alreadyExcluded && (result.failure != nil || !record.ReleaseAt.After(e.now())) {
+	if alreadyExcluded && !record.ReleaseAt.After(now) {
 		return "already_excluded"
 	}
-	now := e.now().UTC()
 	if result.passive && (result.checked.After(now) || now.Sub(result.checked) >= quota.PassiveMaxAge) {
 		e.decisionLog(a, source, "outside_observation_age_limit", "")
 		return "outside_observation_age_limit"
@@ -708,7 +748,7 @@ func (e *Engine) applyQuota(ctx context.Context, result quotaResult) string {
 		}
 		return "no_new_measurement"
 	}
-	if measured && e.lookupFailures[key] != "" {
+	if measured && e.lookupFailures[key] != "" && (!result.passive || e.retryAt(a, now).IsZero()) {
 		delete(e.lookupFailures, key)
 		fields := accountLogFields(a)
 		fields["source"] = source
@@ -717,6 +757,7 @@ func (e *Engine) applyQuota(ctx context.Context, result quotaResult) string {
 		}
 		e.log("info", "quota_lookup_recovered", "Quota measurements resumed after a lookup failure.", fields)
 	}
+	latestCheck := !result.checked.Before(row.LastChecked)
 	row.LastChecked = latest(row.LastChecked, result.checked)
 	row.Status, row.Error, row.QuotaCheckIssue, row.Windows = "active", "", "", windows
 	at, reasons, decision := evaluateWindows(windows, policy, a.Provider, a.ID, e.cfg.ThresholdPercent, now, record.Reasons, e.releasedWindows(a), e.resetMatchTolerance())
@@ -732,13 +773,18 @@ func (e *Engine) applyQuota(ctx context.Context, result quotaResult) string {
 		}
 	}
 	e.rows[key] = row
-	if alreadyExcluded && record.AuthIndex != a.AuthIndex && !at.After(record.ReleaseAt) {
-		record.AuthIndex = a.AuthIndex
-		if !e.update(key, &record, result.pollID) {
-			return "state_save_failed"
-		}
+	if alreadyExcluded && at.IsZero() && latestCheck && result.account.AuthIndex == a.AuthIndex &&
+		result.checked.After(latest(record.ExcludedAt, record.LastChecked)) && !result.checked.After(now) &&
+		(!result.passive || e.isRecoveryResponse(a, result)) && protectionRecovered(record, windows, result, source) {
+		return e.recoverProtection(ctx, key, record, result, policy, source)
 	}
 	if alreadyExcluded && !at.After(record.ReleaseAt) {
+		if record.AuthIndex != a.AuthIndex {
+			record.AuthIndex = a.AuthIndex
+			if !e.update(key, &record, result.pollID) {
+				return "state_save_failed"
+			}
+		}
 		if result.passive {
 			e.decisionLog(a, source, "already_excluded", "")
 		}

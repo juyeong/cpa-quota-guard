@@ -52,6 +52,9 @@ func fetchAntigravity(ctx context.Context, c Caller, a Account, _ time.Time) ([]
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			if !RetryDeadline(err).IsZero() {
+				return nil, err // Do not bypass a quota backoff via another host or model.
+			}
 			lastErr = err
 			continue
 		}
@@ -113,6 +116,9 @@ func fetchGoogleUltra(ctx context.Context, c Caller, a Account, _ time.Time) ([]
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
+			}
+			if !RetryDeadline(err).IsZero() {
+				return nil, err // Do not bypass a quota backoff via another host or model.
 			}
 			lastErr = err
 			continue

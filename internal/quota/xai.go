@@ -61,6 +61,9 @@ func fetchXAI(ctx context.Context, c Caller, a Account, _ time.Time) ([]Window, 
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			if !RetryDeadline(err).IsZero() {
+				return nil, err
+			}
 			if creditsEndpoint {
 				creditsErr = err
 			}
