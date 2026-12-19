@@ -14,7 +14,7 @@ The library must match CPA's OS, architecture, and C runtime. Quota Guard uses n
 
 Overrides use the first match: account + window, provider + window, then the plugin defaults.
 
-Edit these settings in CPA's config or under **Management Center → Plugins → Installed → Quota Guard**. Management Center v1.29.6 shows saved values only; Quota Guard still uses defaults for settings left blank. To fill in missing settings, stop CPA and run the separately published `quota-guard-init /path/to/config.yaml` as the file's owner. It doesn't overwrite values or enable the plugin.
+Edit these settings in CPA's config or under **Management Center → Plugins → Installed → Quota Guard**. Management Center v1.29.6 shows saved values only; Quota Guard still uses defaults for settings left blank.
 
 `state_path` defaults to `plugins/quota-guard-state.json` relative to CPA's working directory, regardless of `plugins.dir`. Give CPA write access to the file and parent directory and use a separate path per instance. The state path and the Google Ultra settings `google_ultra_client_version` and `google_ultra_model_ids` are config-file only.
 
@@ -85,13 +85,13 @@ mkdir -p dist
 CGO_ENABLED=1 go build -buildmode=c-shared -o dist/quota-guard.so ./cmd/quota-guard
 ```
 
-Use `quota-guard.dylib` on macOS or `quota-guard.dll` on Windows. Install only the library, not the generated `.h` file. A Go-only development build without the bundle serves the original read-only overview. Build the optional helper with `go build -o dist/quota-guard-init ./cmd/quota-guard-init`.
+Use `quota-guard.dylib` on macOS or `quota-guard.dll` on Windows. Install only the library, not the generated `.h` file. A Go-only development build without the bundle serves the original read-only overview.
 
-CI verifies the target OS, architecture, and exported `cliproxy_plugin_init` symbol on all seven platforms. Branch and pull request artifacts retain the plugin and helper for seven days. Tagged releases publish one ZIP per platform with only the library at its root, plus `checksums.txt` and separate init helpers.
+CI verifies the target OS, architecture, and exported `cliproxy_plugin_init` symbol on all seven platforms. Branch and pull request artifacts retain the plugin for seven days. Tagged releases publish one ZIP per platform with only the library at its root, plus `checksums.txt`.
 
 ## Testing
 
-[GitHub Actions CI](../.github/workflows/ci.yml) checks source and workflows, tests Go and Plugin Pages, builds the Linux amd64/glibc plugin and helper, and runs a network-isolated smoke test against a checksum-verified CPA v8.1.24 binary. CI on branch pushes or pull requests doesn't publish releases.
+[GitHub Actions CI](../.github/workflows/ci.yml) checks source and workflows, tests Go and Plugin Pages, builds the Linux amd64/glibc plugin, and runs a network-isolated smoke test against a checksum-verified CPA v8.1.24 binary. CI on branch pushes or pull requests doesn't publish releases.
 
 ```sh
 test -z "$(gofmt -l .)"

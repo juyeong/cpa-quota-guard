@@ -3,8 +3,8 @@
 # The fixture needs Python 3 and OpenSSL; no provider access is required.
 set -euo pipefail
 
-if [[ $# != 2 && $# != 3 ]]; then
-  printf 'Usage: %s CPA_BINARY PLUGIN_SO [QUOTA_GUARD_INIT]\n' "$0" >&2
+if [[ $# != 2 ]]; then
+  printf 'Usage: %s CPA_BINARY PLUGIN_SO\n' "$0" >&2
   exit 2
 fi
 
@@ -29,7 +29,6 @@ import time
 
 CPA = Path(sys.argv[1]).resolve(strict=True)
 PLUGIN = Path(sys.argv[2]).resolve(strict=True)
-INIT = Path(sys.argv[3]).resolve(strict=True) if len(sys.argv) == 4 else None
 # Model IDs from the v8.1.24 embedded catalogs.
 MODELS = {'codex': 'gpt-5.6-luna', 'claude': 'claude-sonnet-4-6'}
 HOSTS = {'chatgpt.com': 'codex', 'api.anthropic.com': 'claude'}
@@ -239,7 +238,7 @@ def until(description, predicate, timeout=10):
 
 @contextlib.contextmanager
 def run_cpa(work, proxy, cert, *, plugins, management, providers=('codex',), threshold=None,
-            seed_config=False, file_logs=False, debug=False, poll_interval=60):
+            file_logs=False, debug=False, poll_interval=60):
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
@@ -247,7 +246,7 @@ def run_cpa(work, proxy, cert, *, plugins, management, providers=('codex',), thr
     # tests omit it entirely rather than just leaving it out of their requests.
     secret = f'  secret-key: "{UI_KEY}"\n' if management else ''
     threshold_config = f'      threshold_percent: {threshold}\n' if threshold is not None else ''
-    timing_config = '' if seed_config else f'      poll_interval_seconds: {poll_interval}\n      request_timeout_seconds: 3\n'
+    timing_config = '' if poll_interval is None else f'      poll_interval_seconds: {poll_interval}\n      request_timeout_seconds: 3\n'
     models = {MODELS[provider] for provider in providers}
     (work / 'config.yaml').write_text(f'''config-version: 8
 server:
@@ -278,8 +277,6 @@ plugins:
     quota-guard:
       enabled: true
 {threshold_config}{timing_config}''')
-    if seed_config and INIT is not None:
-        subprocess.run([str(INIT), str(work / 'config.yaml')], check=True, capture_output=True)
     # Do not inherit real CPA keys/storage settings, system TLS roots, or proxies.
     env = {'HOME': str(work), 'PATH': os.defpath, 'SSL_CERT_FILE': str(cert),
            'SSL_CERT_DIR': str(work / 'empty-certs'), 'HTTP_PROXY': proxy,
@@ -418,13 +415,15 @@ def run(work, upstream, cert):
     original = file_snapshot(work / 'auths')
     state = work / 'plugins' / 'quota-guard-state.json'
 
-    if INIT is not None:
-        # Read the same saved config as Management Center, not just field metadata.
-        with run_cpa(work, proxy, cert, plugins=True, management=True, seed_config=True) as port:
-            check_plugin_fields(port, active=True)
-            saved = get_json(port, PLUGIN_CONFIG)
-            check(saved['enabled'] is True and saved['poll_interval_seconds'] == 300
-                  and saved['request_timeout_seconds'] == 20 and saved['threshold_percent'] == 20, saved)
+    # A minimal config must use runtime defaults without writing them to CPA's config.
+    with run_cpa(work, proxy, cert, plugins=True, management=True, poll_interval=None) as port:
+        check_plugin_fields(port, active=True)
+        status = get_json(port, STATUS)
+        settings = status['settings']
+        check(status['threshold_percent'] == 20 and settings['poll_interval_seconds'] == 300
+              and settings['request_timeout_seconds'] == 20, status)
+        saved = get_json(port, PLUGIN_CONFIG)
+        check(saved == {'enabled': True}, saved)
 
     # Learn CPA's actual ID/index and prove the highest-priority available
     # account normally wins. The higher-priority manual account is disabled.
@@ -750,6 +749,6 @@ with tempfile.TemporaryDirectory(prefix='quota-guard-smoke-') as tmp:
             if log.exists():
                 print(log.read_text(errors='replace'), file=sys.stderr)
             raise
-print('CPA: visual config metadata, keyless routing, scheduled release, quota recovery with and without Retry-After, all-candidate exclusion, unchanged credentials, and authenticated dashboard passed.')
+print('CPA: runtime defaults without config writes, visual config metadata, keyless routing, scheduled release, quota recovery with and without Retry-After, all-candidate exclusion, unchanged credentials, and authenticated dashboard passed.')
 print('Codex and Claude: keyless passive quota at the configured 35% boundary, normal and streaming exclusion, and release without extra polls passed.')
 PY

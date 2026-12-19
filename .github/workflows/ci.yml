@@ -60,7 +60,7 @@ jobs:
           go vet ./...
           go test -race -count=1 ./...
 
-      - name: Build the native plugin and init helper
+      - name: Build the native plugin
         env:
           REQUIRE_PLUGIN_PAGES_BUNDLE: '1'
         run: |
@@ -70,7 +70,6 @@ jobs:
             "$BUILD_IMAGE" bash -euo pipefail -c '
               mkdir -p dist
               CGO_ENABLED=1 go build -trimpath -buildvcs=false -buildmode=c-shared -o dist/quota-guard.so ./cmd/quota-guard
-              CGO_ENABLED=0 go build -trimpath -buildvcs=false -o dist/quota-guard-init ./cmd/quota-guard-init
             '
 
       - name: Fetch the pinned CPA v8.1.24 plugin-capable binary
@@ -87,4 +86,4 @@ jobs:
           bash -n scripts/smoke-cpa.sh
           docker run --rm --network none --platform linux/amd64 --user "$(id -u):$(id -g)" \
             --mount "type=bind,src=$PWD,dst=/src,readonly" --workdir /src \
-            "$BUILD_IMAGE" bash scripts/smoke-cpa.sh dist/cli-proxy-api dist/quota-guard.so dist/quota-guard-init
+            "$BUILD_IMAGE" bash scripts/smoke-cpa.sh dist/cli-proxy-api dist/quota-guard.so

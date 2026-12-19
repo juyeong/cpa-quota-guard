@@ -9,7 +9,7 @@ Supported providers include Codex, Claude, Antigravity, Kimi, Copilot, Meta, Goo
 Requires CPA v8.1.0 or newer with dynamic plugin support. Release ZIPs are available for Linux, macOS, and Windows on amd64 and arm64, and for FreeBSD on amd64. You don't need Node.js or a separate server to run the dashboard.
 
 1. Download the ZIP for your platform and `checksums.txt` from [Releases](https://github.com/juyeong/cpa-quota-guard/releases/latest). Verify the ZIP, then extract the library into your CPA plugin directory (`plugins.dir`). If you're upgrading, move the old library out of that directory.
-2. Merge these settings into your CPA config. Keep your existing plugin directory and other entries.
+2. Merge these settings into your CPA config. Keep your existing plugin directory and other entries. Quota Guard uses the defaults shown here if you leave out the threshold, poll interval, or request timeout.
 
    ```yaml
    plugins:

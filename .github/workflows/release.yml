@@ -136,8 +136,6 @@ jobs:
           go build -trimpath -buildvcs=false \
             -ldflags "-s -w -buildid= -X main.pluginVersion=${version}" \
             -buildmode=c-shared -o "dist/quota-guard.${EXTENSION}" ./cmd/quota-guard
-          CGO_ENABLED=0 go build -trimpath -buildvcs=false \
-            -o "dist/quota-guard-init-${GOOS}-${GOARCH}" ./cmd/quota-guard-init
           rm -f dist/quota-guard.h
           test -s "dist/quota-guard.${EXTENSION}"
           go version -m "dist/quota-guard.${EXTENSION}" | tee dist/build-info.txt
@@ -153,9 +151,7 @@ jobs:
           test "$(unzip -Z1 "${archive}")" = "quota-guard.${EXTENSION}"
           mkdir -p release-assets
           cp "${archive}" release-assets/
-          cp "dist/quota-guard-init-${GOOS}-${GOARCH}" release-assets/
           test -s "release-assets/${archive}"
-          test -s "release-assets/quota-guard-init-${GOOS}-${GOARCH}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -242,8 +238,6 @@ jobs:
           go build -trimpath -buildvcs=false \
             -ldflags "-s -w -buildid= -X main.pluginVersion=${version}" \
             -buildmode=c-shared -o dist/quota-guard.dll ./cmd/quota-guard
-          CGO_ENABLED=0 go build -trimpath -buildvcs=false \
-            -o "dist/quota-guard-init-windows-${GOARCH}.exe" ./cmd/quota-guard-init
           rm -f dist/quota-guard.h
           test -s dist/quota-guard.dll
           go version -m dist/quota-guard.dll | tee dist/build-info.txt
@@ -255,9 +249,7 @@ jobs:
           test "$(unzip -Z1 "${archive}")" = "quota-guard.dll"
           mkdir -p release-assets
           cp "${archive}" release-assets/
-          cp "dist/quota-guard-init-windows-${GOARCH}.exe" release-assets/
           test -s "release-assets/${archive}"
-          test -s "release-assets/quota-guard-init-windows-${GOARCH}.exe"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -314,8 +306,6 @@ jobs:
             go build -trimpath -buildvcs=false \
               -ldflags "-s -w -buildid= -X main.pluginVersion=${version}" \
               -buildmode=c-shared -o dist/quota-guard.so ./cmd/quota-guard
-            CGO_ENABLED=0 go build -trimpath -buildvcs=false \
-              -o dist/quota-guard-init-freebsd-amd64 ./cmd/quota-guard-init
             rm -f dist/quota-guard.h
             go version -m dist/quota-guard.so | tee dist/build-info.txt
             grep -q 'GOOS=freebsd' dist/build-info.txt
@@ -325,9 +315,7 @@ jobs:
             test "$(unzip -Z1 "quota-guard_${version}_freebsd_amd64.zip")" = quota-guard.so
             mkdir -p release-assets
             cp "quota-guard_${version}_freebsd_amd64.zip" release-assets/
-            cp dist/quota-guard-init-freebsd-amd64 release-assets/
             test -s "release-assets/quota-guard_${version}_freebsd_amd64.zip"
-            test -s release-assets/quota-guard-init-freebsd-amd64
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -369,21 +357,8 @@ jobs:
             esac
             test "$(unzip -Z1 "${archive}")" = "quota-guard.${extension}"
           done
-          helpers=(
-            quota-guard-init-linux-amd64
-            quota-guard-init-linux-arm64
-            quota-guard-init-darwin-amd64
-            quota-guard-init-darwin-arm64
-            quota-guard-init-windows-amd64.exe
-            quota-guard-init-windows-arm64.exe
-            quota-guard-init-freebsd-amd64
-          )
-          for helper in "${helpers[@]}"; do
-            test -s "${helper}"
-            file "${helper}"
-          done
-          test "$(find . -mindepth 1 -maxdepth 1 | wc -l)" -eq 14
-          sha256sum quota-guard_*.zip "${helpers[@]}" | sort > checksums.txt
+          test "$(find . -mindepth 1 -maxdepth 1 | wc -l)" -eq "${#targets[@]}"
+          sha256sum quota-guard_*.zip | sort > checksums.txt
           cat checksums.txt
 
       - name: Publish release
@@ -393,9 +368,9 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" quota-guard_*.zip quota-guard-init-* checksums.txt \
+            gh release upload "${RELEASE_TAG}" quota-guard_*.zip checksums.txt \
               --repo "${GITHUB_REPOSITORY}" --clobber
           else
-            gh release create "${RELEASE_TAG}" quota-guard_*.zip quota-guard-init-* checksums.txt \
+            gh release create "${RELEASE_TAG}" quota-guard_*.zip checksums.txt \
               --repo "${GITHUB_REPOSITORY}" --verify-tag --title "Quota Guard ${RELEASE_TAG}" --generate-notes
           fi
