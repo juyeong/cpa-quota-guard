@@ -22,7 +22,7 @@ const (
 )
 
 // pluginVersion is overridden by release builds with -ldflags -X.
-var pluginVersion = "0.1.0"
+var pluginVersion = "0.2.0"
 
 // Registration can run before CPA installs the runtime auth manager. Exclusions
 // are restored synchronously; defer only the first inventory read.

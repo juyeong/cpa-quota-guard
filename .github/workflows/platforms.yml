@@ -106,7 +106,7 @@ jobs:
           REQUIRE_PLUGIN_PAGES_BUNDLE=1 go test ./... -count=1
           mkdir -p dist
           go build -trimpath -buildvcs=false \
-            -ldflags '-s -w -buildid= -X main.pluginVersion=0.1.0-ci' \
+            -ldflags '-s -w -buildid= -X main.pluginVersion=0.2.0-ci' \
             -buildmode=c-shared -o "dist/quota-guard.${EXTENSION}" ./cmd/quota-guard
           CGO_ENABLED=0 go build -trimpath -buildvcs=false \
             -o "dist/quota-guard-init-${GOOS}-${GOARCH}" ./cmd/quota-guard-init
@@ -201,7 +201,7 @@ jobs:
           esac
           mkdir -p dist
           go build -trimpath -buildvcs=false \
-            -ldflags '-s -w -buildid= -X main.pluginVersion=0.1.0-ci' \
+            -ldflags '-s -w -buildid= -X main.pluginVersion=0.2.0-ci' \
             -buildmode=c-shared -o dist/quota-guard.dll ./cmd/quota-guard
           CGO_ENABLED=0 go build -trimpath -buildvcs=false \
             -o "dist/quota-guard-init-windows-${GOARCH}.exe" ./cmd/quota-guard-init
@@ -263,7 +263,7 @@ jobs:
             REQUIRE_PLUGIN_PAGES_BUNDLE=1 go test ./... -count=1
             mkdir -p dist
             CGO_ENABLED=1 go build -trimpath -buildvcs=false \
-              -ldflags '-s -w -buildid= -X main.pluginVersion=0.1.0-ci' \
+              -ldflags '-s -w -buildid= -X main.pluginVersion=0.2.0-ci' \
               -buildmode=c-shared -o dist/quota-guard.so ./cmd/quota-guard
             CGO_ENABLED=0 go build -trimpath -buildvcs=false \
               -o dist/quota-guard-init-freebsd-amd64 ./cmd/quota-guard-init
