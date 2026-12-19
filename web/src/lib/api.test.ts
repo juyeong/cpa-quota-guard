@@ -42,6 +42,12 @@ test("all operations use fixed same-origin management endpoints and never forwar
   })
 })
 
+test("the shared client rejects invalid header values before sending a request", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({}))
+  await assert.rejects(status("invalid\r\nkey", signal), TypeError)
+  assert.equal(fetch.mock.calls.length, 0)
+})
+
 test("management errors retain status, suppress auth errors and do not echo the key", async (t) => {
   let code = 409
   let text = "The policy changed."

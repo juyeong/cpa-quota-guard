@@ -31,9 +31,10 @@ function CurrentExclusion({ account }: { account?: AccountStatus }) {
   )
 }
 
-export function Diagnostics({ draft, status, evaluation, busy, onEvaluate, clearEvaluation }: {
+export function Diagnostics({ draft, status, previewAccount, evaluation, busy, onEvaluate, clearEvaluation }: {
   draft: Draft
   status: Status
+  previewAccount: AccountStatus | null
   evaluation: Evaluation | null
   busy: string
   onEvaluate: (target: Target) => void
@@ -45,7 +46,8 @@ export function Diagnostics({ draft, status, evaluation, busy, onEvaluate, clear
   const choices = targets.map((target) => ({ value: accountKey(target), label: target.name || target.account_id, hint: `${target.provider} · ${target.account_id}` }))
   const matches = (account: AccountStatus) => !!chosen && sameTargetAccount(account, chosen)
   const result = chosen && evaluation && matches(evaluation.account) ? evaluation : null
-  const current = result?.account ?? (chosen && latestExclusion(status.accounts, { provider: chosen.provider, id: chosen.account_id })) ?? (chosen && status.accounts?.find(matches))
+  const current = previewAccount && matches(previewAccount) ? previewAccount :
+    (chosen && latestExclusion(status.accounts, { provider: chosen.provider, id: chosen.account_id })) ?? (chosen && status.accounts?.find(matches))
   const changes = ruleChanges(policy.rules, rules).length
   const unavailableEdits = hasUnavailableEdits(policy, targets, rules)
   return (
@@ -66,7 +68,7 @@ export function Diagnostics({ draft, status, evaluation, busy, onEvaluate, clear
         <Card className="gap-3 py-4">
           <CardHeader>
             <CardTitle><h3 className="flex items-center gap-2"><FlaskConical className="size-4 text-primary" aria-hidden="true" /> Preview result</h3></CardTitle>
-            <CardDescription>Shows what Quota Guard would exclude, not which account CPA would select.</CardDescription>
+            <CardDescription>Uses the readings available when you ran the preview, not the latest status. It does not select a CPA account.</CardDescription>
           </CardHeader>
           <CardContent className="text-sm">
             {!result ? <p className="text-muted-foreground">Select Preview draft to see the result.</p> : hasTime(result.would_exclude_until) ?

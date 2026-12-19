@@ -1,131 +1,166 @@
-import { Activity, CalendarClock, ChevronDown, CircleAlert, ListFilter, Search, ShieldAlert } from "lucide-react"
-import { useId, useState } from "react"
+import { CalendarClock, ChevronDown, CircleAlert, ListFilter, Search, ShieldAlert } from "lucide-react"
+import { useEffect, useId, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { AccountBadge, Notice, WindowDetails } from "@/components/detail"
-import type { AccountStatus, Status } from "@/lib/api"
+import type { AccountStatus, Status, WindowStatus } from "@/lib/api"
 import { hasTime, percent, quotaWindowLabel, time } from "@/lib/format"
-import { candidateKey, exclusionReasons, overviewSummary, retainedReadingsLabel } from "@/lib/overview"
+import { accountProviders, candidateKey, deadlineDistance, exclusionReasons, overviewSummary, providerLabel, quotaMeter, retainedReadingsLabel } from "@/lib/overview"
 
-function AccountDetails({ account }: { account: AccountStatus }) {
+function Deadline({ value, now }: { value?: string; now: number }) {
+  if (!hasTime(value)) return <span>—</span>
+  return <span className="tabular-nums"><time dateTime={value}>{time(value)}</time><span className="text-muted-foreground"> · {deadlineDistance(value, now)}</span></span>
+}
+
+function QuotaReading({ window, now }: { window: WindowStatus; now: number }) {
+  const { remaining, threshold, low } = quotaMeter(window)
+  const tone = low ? remaining === 0 ? "text-destructive" : "text-warning" : "text-success"
+  const label = quotaWindowLabel(window.id)
   return (
-    <div className="grid gap-4 whitespace-normal sm:grid-cols-3">
-      <div className="space-y-1 text-xs text-muted-foreground">
-        <p className="wrap-anywhere">Auth ID: <code>{account.id}</code></p>
-        {hasTime(account.last_checked) && <p>Last checked: {time(account.last_checked)}</p>}
-        {hasTime(account.retry_at) && <p>Quota checks paused until: {time(account.retry_at)}</p>}
-        {hasTime(account.excluded_at) && <p>Excluded: {time(account.excluded_at)}</p>}
-        {account.error && <p className="text-destructive wrap-anywhere">{account.error}</p>}
+    <li className="space-y-1.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
+        <span className="min-w-0 font-medium wrap-anywhere">{label}</span>
+        <span className={`shrink-0 font-semibold tabular-nums ${tone}`}>{percent(remaining)} left</span>
       </div>
-      {!!account.windows?.length && <div className="space-y-2">
-        <p className="font-medium">Latest measurements</p>
-        <ul className="space-y-3">{account.windows.map((window) => <li key={window.id}><WindowDetails window={window} /></li>)}</ul>
-      </div>}
-      {!!account.trigger_windows?.length && <div className="space-y-2">
-        <p className="font-medium">Measurements that triggered exclusion</p>
-        <ul className="space-y-3">{account.trigger_windows.map((window) => <li key={window.id}><WindowDetails window={window} /></li>)}</ul>
-      </div>}
-    </div>
+      <div className="relative mx-px h-2 rounded-full bg-muted" aria-hidden="true">
+        <div className={`h-full rounded-full bg-current ${tone}`} style={{ width: `${remaining}%` }} />
+        {threshold !== undefined && <span className="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground" style={{ left: `${threshold}%` }} />}
+      </div>
+      <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+        <span>Provider reset: <Deadline value={window.reset_at} now={now} /></span>
+        {threshold !== undefined && <span className="tabular-nums">Threshold: {percent(threshold)}</span>}
+      </div>
+    </li>
   )
 }
 
-function AccountRow({ account }: { account: AccountStatus }) {
+function AccountCard({ account, now }: { account: AccountStatus; now: number }) {
   const [expanded, setExpanded] = useState(false)
-  const detailsId = useId()
+  const id = useId()
   const name = account.name || account.id
   const causes = exclusionReasons(account)
-  const release = time(account.release_at)
   const retainedLabel = retainedReadingsLabel(account.quota_check_issue)
+  const scheduled = hasTime(account.release_at)
+  const retrying = hasTime(account.retry_at)
   return (
-    <>
-      <TableRow className="[&>td]:px-4 [&>td]:py-3 [&>td]:align-top">
-        <TableCell className="min-w-36 whitespace-normal">
-          <p className="font-medium wrap-anywhere">{name}</p>
-          <p className="text-xs text-muted-foreground wrap-anywhere">{account.provider}</p>
-        </TableCell>
-        <TableCell className="min-w-32 whitespace-normal">
-          <AccountBadge account={account} />
-          {!!causes.length && <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
-            {causes.map(({ id, label, window }) => <li key={id} className="wrap-anywhere">
-              {label}{window ? `: ${percent(window.remaining_percent)} left at exclusion` : " triggered exclusion"}
-              {typeof window?.threshold_percent === "number" && ` (threshold: ${percent(window.threshold_percent)})`}
-            </li>)}
-          </ul>}
-        </TableCell>
-        <TableCell className="min-w-40 whitespace-normal">
-          {account.windows?.length ? <>
-            {retainedLabel && <p className="mb-1 text-xs font-medium text-muted-foreground">{retainedLabel}</p>}
-            <ul className="space-y-0.5">{account.windows.map((window) => <li key={window.id} className="wrap-anywhere">
-              {quotaWindowLabel(window.id)}: <strong className="tabular-nums">{percent(window.remaining_percent)}</strong> left
-              {typeof window.threshold_percent === "number" && <span className="text-xs text-muted-foreground"> · threshold {percent(window.threshold_percent)}</span>}
-            </li>)}</ul>
-          </> : <span className="text-muted-foreground">No measurements</span>}
-        </TableCell>
-        <TableCell className="whitespace-normal tabular-nums">{release}</TableCell>
-        <TableCell>
-          <Button type="button" variant="ghost" size="sm" aria-expanded={expanded} aria-controls={detailsId} aria-label={`Details for ${name}`} onClick={() => setExpanded(!expanded)}>
+    <Card role="article" aria-labelledby={`${id}-title`} className={`min-w-0 gap-0 overflow-hidden py-0 ${scheduled ? "border-t-2 border-t-warning/70" : ""}`}>
+      <CardHeader className="gap-1.5 px-4 py-4 sm:px-5">
+        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase wrap-anywhere">{providerLabel(account.provider)}</p>
+        <h3 id={`${id}-title`} className="text-base font-semibold wrap-anywhere">{name}</h3>
+        <AccountBadge account={account} />
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-4 px-4 pb-4 sm:px-5">
+        {(scheduled || retrying) && <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-xs">
+          {scheduled && <div>
+            <p className="font-semibold text-warning">Scheduled release</p>
+            <Deadline value={account.release_at} now={now} />
+            {!!causes.length && <ul className="mt-1 space-y-0.5 text-muted-foreground">
+              {causes.map(({ id: cause, label, window }) => <li key={cause} className="wrap-anywhere">
+                {label}{window ? `: ${percent(window.remaining_percent)} left at exclusion` : " triggered exclusion"}
+                {typeof window?.threshold_percent === "number" && ` · threshold ${percent(window.threshold_percent)}`}
+              </li>)}
+            </ul>}
+          </div>}
+          {retrying && <div className={scheduled ? "border-t pt-2" : undefined}>
+            <p className="font-semibold">Quota checks paused until</p>
+            <Deadline value={account.retry_at} now={now} />
+          </div>}
+        </div>}
+        {account.windows?.length ? <div className="space-y-2">
+          {retainedLabel && <p className="text-xs font-medium text-muted-foreground">{retainedLabel}</p>}
+          <ul className="space-y-4" aria-label="Latest quota readings">{account.windows.map((window) => <QuotaReading key={window.id} window={window} now={now} />)}</ul>
+        </div> : <p className="rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground">No quota measurements</p>}
+        <div className="mt-auto border-t pt-2">
+          <Button variant="ghost" size="sm" type="button" aria-expanded={expanded} aria-controls={`${id}-details`} aria-label={`Details for ${name}`} onClick={() => setExpanded(!expanded)}>
             Details <ChevronDown aria-hidden="true" className={expanded ? "rotate-180" : undefined} />
           </Button>
-        </TableCell>
-      </TableRow>
-      <TableRow id={detailsId} hidden={!expanded} className="bg-muted/30 hover:bg-muted/30">
-        <TableCell colSpan={5} className="px-4 py-3">{expanded && <AccountDetails account={account} />}</TableCell>
-      </TableRow>
-    </>
+          <div id={`${id}-details`} hidden={!expanded} className="space-y-4 pt-2">
+            <dl className="space-y-1 text-xs text-muted-foreground">
+              <div><dt className="inline">Auth ID: </dt><dd className="inline wrap-anywhere"><code>{account.id}</code></dd></div>
+              {hasTime(account.last_checked) && <div><dt className="inline">Last checked: </dt><dd className="inline">{time(account.last_checked)}</dd></div>}
+              {hasTime(account.excluded_at) && <div><dt className="inline">Excluded at: </dt><dd className="inline">{time(account.excluded_at)}</dd></div>}
+            </dl>
+            {account.error && <p className="text-xs text-destructive wrap-anywhere">{account.error}</p>}
+            {!!account.windows?.length && <div className="space-y-2">
+              <p className="text-sm font-semibold">Latest measurements</p>
+              <ul className="space-y-3">{account.windows.map((window) => <li key={window.id}><WindowDetails window={window} /></li>)}</ul>
+            </div>}
+            {!!account.trigger_windows?.length && <div className="space-y-2">
+              <p className="text-sm font-semibold">Measurements that triggered exclusion</p>
+              <ul className="space-y-3">{account.trigger_windows.map((window) => <li key={window.id}><WindowDetails window={window} /></li>)}</ul>
+            </div>}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
-export function Overview({ status }: { status: Status }) {
+export function Overview({ status, visible }: { status: Status; visible: boolean }) {
   const [query, setQuery] = useState("")
+  const [provider, setProvider] = useState<string | null>(null)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!visible) return
+    const update = () => { if (!document.hidden) setNow(Date.now()) }
+    update()
+    const timer = window.setInterval(update, 30_000)
+    document.addEventListener("visibilitychange", update)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", update)
+    }
+  }, [visible])
   const accounts = status.accounts ?? []
-  const shown = accounts.filter((account) => [account.name, account.id, account.provider].some((value) => value.toLowerCase().includes(query.trim().toLowerCase())))
+  const providers = accountProviders(accounts)
+  const filters: [string | null, number][] = [[null, accounts.length], ...providers]
+  const selected = providers.some(([id]) => id === provider) ? provider : null
+  // Once the filter falls back to All, don't reactivate it when the provider returns.
+  if (provider !== selected) setProvider(selected)
+  const search = query.trim().toLowerCase()
+  const shown = accounts.filter((a) => (!selected || a.provider.toLowerCase() === selected) &&
+    [a.name, a.id, a.provider, providerLabel(a.provider)].some((value) => value.toLowerCase().includes(search)))
   const { excluded, releasing, lookupFailed, noReading, worker } = overviewSummary(status)
   const next = releasing[0]
-  const stats = [
-    { label: "Excluded by Quota Guard", value: `${excluded} ${excluded === 1 ? "account" : "accounts"}`, icon: ShieldAlert },
-    { label: "Next scheduled release", value: next ? `${time(next.account.release_at)} KST` : "No scheduled release", note: next && <>{next.account.name || next.account.id}{next.account.disabled && " (disabled in CPA)"}{releasing.length > 1 && ` + ${releasing.length - 1} more`}</>, icon: CalendarClock },
-    { label: "Quota check issues", value: <>Lookup failures: {lookupFailed}</>, note: <>No quota reading: <strong className="font-medium text-foreground">{noReading}</strong></>, icon: CircleAlert },
-    { label: "Quota worker", value: worker, note: hasTime(status.last_poll) ? `Last poll started: ${time(status.last_poll)} KST` : "No poll started yet", icon: Activity },
-  ]
   return (
-    <div className="space-y-4">
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {stats.map(({ label, value, note, icon: Icon }) => (
-          <Card key={label} className="gap-2 py-4">
-            <CardHeader className="px-4">
-              <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />{label}</dt>
-            </CardHeader>
-            <CardContent className="grid gap-0.5 px-4">
-              <dd className="text-lg leading-snug font-semibold tracking-tight tabular-nums">{value}</dd>
-              {note && <dd className="text-xs text-muted-foreground wrap-anywhere">{note}</dd>}
-            </CardContent>
-          </Card>
-        ))}
+    <div className="space-y-5">
+      <dl className="flex flex-wrap gap-x-7 gap-y-2 rounded-xl border bg-card px-4 py-3 text-sm sm:px-5">
+        <div className="flex flex-wrap items-center gap-x-2">
+          <dt className="flex items-center gap-1.5 text-muted-foreground"><ShieldAlert className="size-4" aria-hidden="true" /> Excluded</dt>
+          <dd className="font-semibold tabular-nums">{excluded} of {accounts.length}</dd>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2">
+          <dt className="flex items-center gap-1.5 text-muted-foreground"><CalendarClock className="size-4" aria-hidden="true" /> Next scheduled release</dt>
+          <dd className="font-semibold">{next ? <Deadline value={next.account.release_at} now={now} /> : "None"}</dd>
+        </div>
+        {(lookupFailed > 0 || noReading > 0) && <div className="flex flex-wrap items-center gap-x-2">
+          <dt className="flex items-center gap-1.5 text-muted-foreground"><CircleAlert className="size-4" aria-hidden="true" /> Check issues</dt>
+          <dd>{lookupFailed} failed · {noReading} without a reading</dd>
+        </div>}
       </dl>
       {status.error && <Notice title="Worker notice" error><p>{status.error}</p></Notice>}
-      <Card className="gap-0 overflow-hidden py-0">
-        <CardHeader className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
-          <div className="space-y-1.5">
-            <CardTitle><h2>Accounts</h2></CardTitle>
-            <CardDescription>Latest quota readings and active exclusions. All times are in KST.</CardDescription>
+      <section className="space-y-4" aria-labelledby="accounts-heading">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="accounts-heading" className="text-xl font-semibold tracking-tight">Accounts</h2>
+            <p className="text-sm text-muted-foreground">{accounts.length} {accounts.length === 1 ? "account" : "accounts"} · All times in KST</p>
           </div>
           {accounts.length > 0 && <div className="relative w-full sm:w-56">
             <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" aria-hidden="true" />
             <Input className="pl-8" type="search" aria-label="Filter accounts" placeholder="Filter accounts…" value={query} onChange={(event) => setQuery(event.target.value)} />
           </div>}
-        </CardHeader>
-        {shown.length ? (
-          <Table className="border-t" aria-label="Account quota and scheduled releases" containerLabel="Account quota table">
-            <TableHeader className="bg-muted/60 [&_th]:px-4">
-              <TableRow><TableHead scope="col">Account</TableHead><TableHead scope="col">Status</TableHead><TableHead scope="col">Latest quota</TableHead><TableHead scope="col">Scheduled release</TableHead><TableHead scope="col"><span className="sr-only">Details</span></TableHead></TableRow>
-            </TableHeader>
-            <TableBody>{shown.map((account) => <AccountRow key={candidateKey(account)} account={account} />)}</TableBody>
-          </Table>
-        ) : <div className="grid justify-items-center gap-2 border-t px-4 py-10 text-center text-sm text-muted-foreground"><ListFilter className="size-5" aria-hidden="true" />{accounts.length ? "No accounts match this filter." : "No account information yet."}</div>}
-      </Card>
-      <p className="text-xs leading-relaxed text-muted-foreground">To edit the default threshold or worker settings, go to <strong>Plugins → Installed → Quota Guard</strong> in CPA Management Center.</p>
+        </div>
+        {(providers.length > 1 || selected !== null) && <div role="group" aria-label="Filter by provider" className="flex flex-wrap gap-1.5 border-b pb-3">
+          {filters.map(([id, count]) => <Button key={id === null ? "all" : `provider:${id}`} type="button" size="sm" className="h-auto min-h-8 max-w-full py-1 text-left whitespace-normal" variant={id === selected ? "secondary" : "ghost"} aria-pressed={id === selected} onClick={() => setProvider(id)}>
+            <span className="min-w-0 wrap-anywhere">{id === null ? "All providers" : providerLabel(id)}</span><span className="shrink-0 text-xs text-muted-foreground tabular-nums">{count}</span>
+          </Button>)}
+        </div>}
+        {shown.length ? <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {shown.map((account) => <AccountCard key={candidateKey(account)} account={account} now={now} />)}
+        </div> : <div className="grid justify-items-center gap-2 rounded-xl border bg-card px-4 py-10 text-center text-sm text-muted-foreground"><ListFilter className="size-5" aria-hidden="true" />{accounts.length ? "No accounts match this filter." : "No account information yet."}</div>}
+      </section>
+      <p className="text-xs leading-relaxed text-muted-foreground">Quota worker: <strong>{worker}</strong>{hasTime(status.last_poll) && ` · Last poll started: ${time(status.last_poll)} KST`}. Status updates automatically while this view is open.</p>
     </div>
   )
 }

@@ -1,5 +1,5 @@
 // Management Center applies data-theme="dark"/"white" on its root and removes
-// the attribute for light. Read only that presentation state, never its stores.
+// the attribute for light. Theme synchronization only reads presentation state.
 export function followTheme() {
   let parentRoot: HTMLElement | undefined
   if (window.parent !== window) {

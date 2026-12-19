@@ -1,4 +1,4 @@
-import type { AccountStatus, Status } from "./api.ts"
+import type { AccountStatus, Status, WindowStatus } from "./api.ts"
 import { quotaWindowLabel, timestamp } from "./format.ts"
 
 export function exclusionReasons(account: AccountStatus) {
@@ -6,6 +6,43 @@ export function exclusionReasons(account: AccountStatus) {
   const triggers = new Map(account.trigger_windows?.map((window) => [window.id, window]))
   const ids = account.reasons?.length ? account.reasons : triggers.keys()
   return Array.from(new Set(ids), (id) => ({ id, label: quotaWindowLabel(id), window: triggers.get(id) }))
+}
+
+export function quotaMeter({ remaining_percent: remaining, threshold_percent: threshold, decision }: WindowStatus) {
+  // Quota Guard validates percentages server-side. Older readings may omit the threshold.
+  return { remaining, threshold, low: threshold !== undefined && remaining < threshold && decision !== "at_threshold" }
+}
+
+export function deadlineDistance(value: string | undefined, now: number) {
+  const at = timestamp(value)
+  if (at === undefined) return undefined
+  const diff = at - now
+  if (diff <= 0) return "passed"
+  if (diff < 60_000) return "in <1m"
+  const minutes = Math.floor(diff / 60_000)
+  const days = Math.floor(minutes / 1440)
+  const hours = Math.floor(minutes / 60) % 24
+  const mins = minutes % 60
+  const parts = days ? [`${days}d`, hours ? `${hours}h` : ""] : [hours ? `${hours}h` : "", mins ? `${mins}m` : ""]
+  return `in ${parts.filter(Boolean).join(" ")}`
+}
+
+export function accountProviders(accounts: AccountStatus[]) {
+  const counts = new Map<string, number>()
+  for (const account of accounts) {
+    const id = account.provider.toLowerCase()
+    counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  return [...counts].sort(([a], [b]) => a.localeCompare(b))
+}
+
+const providerLabels = new Map([
+  ["codex", "Codex"], ["claude", "Claude"], ["antigravity", "Antigravity"], ["copilot", "Copilot"],
+  ["kimi", "Kimi"], ["meta", "Meta"], ["xai", "xAI"], ["google-ultra", "Google Ultra"],
+])
+
+export function providerLabel(provider: string) {
+  return providerLabels.get(provider.toLowerCase().replaceAll("_", "-")) ?? provider
 }
 
 // Compare the deadlines in one snapshot without reinterpreting them using the
